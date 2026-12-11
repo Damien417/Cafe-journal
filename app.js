@@ -97,6 +97,21 @@ const recipeLine = s => `${fmt(s.grind, 2)} · ${fmt(s.dose)}g → ${fmt(s.yield
 const PROCESSES = ['Lavé', 'Nature', 'Honey', 'Anaérobie', 'Macération carbonique', 'Semi-lavé'];
 const TASTE = [['acidity', 'Acidité'], ['sweetness', 'Sucrosité'], ['bitterness', 'Amertume'], ['body', 'Corps'], ['balance', 'Équilibre']];
 const REBUY = { oui: { label: 'À racheter', icon: '🛒' }, peut: { label: 'Peut-être', icon: '🤔' }, non: { label: 'Non', icon: '🚫' } };
+const THEMES = [
+  ['espresso', 'Espresso', ['#1c1512', '#2a201b', '#e0a15e']],
+  ['creme', 'Crème', ['#f6efe6', '#fffaf4', '#9a5a2c']],
+  ['nuit', 'Nuit', ['#000000', '#141414', '#f2b24c']],
+  ['cerise', 'Cerise', ['#1a1416', '#261c1f', '#e2575f']],
+  ['sauge', 'Sauge', ['#eef1ea', '#fbfcf8', '#4f7a4a']],
+  ['auto', 'Auto', ['#f6efe6', '#1c1512', '#e0a15e']],
+];
+function applyTheme(t) {
+  localStorage.setItem('theme', t);
+  if (t === 'auto') t = matchMedia('(prefers-color-scheme: light)').matches ? 'creme' : 'espresso';
+  document.documentElement.dataset.theme = t;
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  document.querySelector('meta[name=theme-color]').setAttribute('content', bg);
+}
 const DEFAULTS = { grind: 2, dose: 18, yield: 36, time: 28, temp: 93 };
 
 /* ---------- Photos ---------- */
@@ -625,6 +640,11 @@ function viewSettings() {
   const st = data.settings;
   app.innerHTML = header('Réglages', back('‹ Cafés')) + `
   <main>
+    <div class="card"><h2>Apparence</h2>
+      <div class="themes">${THEMES.map(([k, l, c]) => `<button class="theme-opt ${(localStorage.getItem('theme') || 'espresso') === k ? 'on' : ''}" data-t="${k}" style="background:${c[1]};color:${k === 'creme' || k === 'sauge' ? '#2b1d15' : '#f4ece4'}">
+        <div class="sw3">${c.map(x => `<i style="background:${x}"></i>`).join('')}</div>${l}</button>`).join('')}</div>
+      <p class="hint" style="margin:8px 0 0">Auto : Crème le jour, Espresso la nuit (selon le mode de l'iPhone).</p>
+    </div>
     <div class="card"><h2>Matériel</h2>
       <div class="field"><label>Moulin</label><input id="grinder" value="${esc(st.grinder || 'Eureka Mignon Libra')}"></div>
       <div class="field"><label>Machine</label><input id="machine" value="${esc(st.machine || 'Lelit PL91')}"></div>
@@ -639,6 +659,7 @@ function viewSettings() {
     </div>
   </main>`;
   bindBack();
+  $$('.theme-opt').forEach(b => b.onclick = () => { applyTheme(b.dataset.t); haptic(); viewSettings(); });
   ['grinder', 'machine', 'grindStep'].forEach(k => $('#' + k).onchange = async e => {
     st[k] = k === 'grindStep' ? +e.target.value : e.target.value.trim();
     await put('settings', st, 'main');
@@ -684,6 +705,8 @@ async function importData(file) {
 
 /* ---------- Démarrage ---------- */
 window.go = go;
+applyTheme(localStorage.getItem('theme') || 'espresso');
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => localStorage.getItem('theme') === 'auto' && applyTheme('auto'));
 load().then(route).catch(e => {
   app.innerHTML = `<main><div class="empty">Impossible d'ouvrir la base de données.<br>${esc(e.message)}</div></main>`;
 });
