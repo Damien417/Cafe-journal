@@ -96,6 +96,7 @@ const recipeLine = s => `${fmt(s.grind, 2)} · ${fmt(s.dose)}g → ${fmt(s.yield
 
 const PROCESSES = ['Lavé', 'Nature', 'Honey', 'Anaérobie', 'Macération carbonique', 'Semi-lavé'];
 const TASTE = [['acidity', 'Acidité'], ['sweetness', 'Sucrosité'], ['bitterness', 'Amertume'], ['body', 'Corps'], ['balance', 'Équilibre']];
+const REBUY = { oui: { label: 'À racheter', icon: '🛒' }, peut: { label: 'Peut-être', icon: '🤔' }, non: { label: 'Non', icon: '🚫' } };
 const DEFAULTS = { grind: 2, dose: 18, yield: 36, time: 28, temp: 93 };
 
 /* ---------- Photos ---------- */
@@ -147,10 +148,12 @@ function bindBack() {
 /* ---------- Vue : liste des cafés ---------- */
 let listFilter = 'actifs';
 let listSearch = '';
+let onlyRebuy = false;
 function viewList() {
   const q = listSearch.toLowerCase();
   const items = data.coffees
     .filter(c => listFilter === 'actifs' ? !c.finished : c.finished)
+    .filter(c => !onlyRebuy || listFilter !== 'finis' || c.rebuy === 'oui')
     .filter(c => !q || [c.name, c.roaster, c.origin, c.process, c.variety].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (lastActivity(b)).localeCompare(lastActivity(a)));
 
@@ -161,6 +164,7 @@ function viewList() {
       <button data-f="actifs" class="${listFilter === 'actifs' ? 'on' : ''}">En cours</button>
       <button data-f="finis" class="${listFilter === 'finis' ? 'on' : ''}">Terminés</button>
     </div>
+    ${listFilter === 'finis' && data.coffees.some(c => c.rebuy === 'oui') ? `<div class="chips" style="margin-bottom:12px"><button class="chip ${onlyRebuy ? 'on' : ''}" id="onlyRebuy">🛒 À racheter seulement</button></div>` : ''}
     ${data.coffees.length > 5 ? `<input class="input search" type="search" placeholder="Rechercher" value="${esc(listSearch)}">` : ''}
     ${items.length ? items.map(coffeeRow).join('') : `
       <div class="empty"><div class="big">☕️</div>
@@ -171,6 +175,7 @@ function viewList() {
   $$('.seg button').forEach(b => b.onclick = () => { listFilter = b.dataset.f; viewList(); });
   const s = $('.search');
   if (s) s.oninput = () => { listSearch = s.value; const pos = s.selectionStart; viewList(); const n = $('.search'); n.focus(); n.setSelectionRange(pos, pos); };
+  if ($('#onlyRebuy')) $('#onlyRebuy').onclick = () => { onlyRebuy = !onlyRebuy; viewList(); };
   $$('.coffee').forEach(b => b.onclick = () => go('#/cafe/' + b.dataset.id));
   const quick = $('#quick');
   if (quick) quick.onclick = () => go('#/extraction/nouvelle/' + items[0].id);
@@ -183,7 +188,7 @@ function coffeeRow(c) {
   const best = bestShot(c.id);
   const d = daysSince(c.roastDate);
   const n = shotsOf(c.id).length;
-  const sub = [c.roaster, d != null ? `J+${d}` : null, n ? `${n} extraction${n > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ');
+  const sub = [c.roaster, c.packRating ? `★ ${c.packRating}/10` : null, REBUY[c.rebuy] ? REBUY[c.rebuy].icon : null, !c.finished && d != null ? `J+${d}` : null, n ? `${n} extraction${n > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ');
   return `<button class="coffee" data-id="${c.id}">
     ${c.thumb ? `<img class="thumb" src="${c.thumb}" alt="">` : '<div class="thumb">🫘</div>'}
     <div class="info">
@@ -216,6 +221,12 @@ async function viewCoffee(id) {
     ${best ? `<div class="card recipe-best">
       <h2>${best.validated ? '🏆 Recette validée' : '⭐ Meilleure extraction'}${best.rating != null ? ` · ${fmt(best.rating)}/10` : ''}</h2>
       ${recipeBlock(best)}</div>` : ''}
+    <div class="card"><h2>Bilan du paquet</h2>
+      <div class="dots ten" id="packRating">${Array.from({ length: 10 }, (_, i) => `<button type="button" data-v="${i + 1}" class="${c.packRating === i + 1 ? 'on' : ''}">${i + 1}</button>`).join('')}</div>
+      <div class="chips" id="rebuy" style="margin-top:10px">${Object.entries(REBUY).map(([k, v]) => `<button type="button" class="chip ${c.rebuy === k ? 'on' : ''}" data-v="${k}">${v.icon} ${k === 'non' ? 'Ne pas racheter' : v.label}</button>`).join('')}</div>
+      ${c.shop || c.price || c.url ? `<p class="hint" style="margin:10px 0 0">${esc([c.shop, c.price && c.price + ' €', c.weight && c.weight + ' g'].filter(Boolean).join(' · '))}
+        ${c.url ? ` · <a href="${esc(c.url)}" target="_blank" rel="noopener" style="color:var(--accent)">Voir la fiche ↗</a>` : ''}</p>` : ''}
+    </div>
     ${rows.length ? `<div class="card"><h2>Caractéristiques</h2><dl class="kv">
       ${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       ${c.notes ? `<p class="hint" style="margin:10px 0 0">${esc(c.notes)}</p>` : ''}</div>` : ''}
@@ -233,6 +244,16 @@ async function viewCoffee(id) {
   <button class="fab" onclick="go('#/extraction/nouvelle/${id}')">＋ Nouvelle extraction</button>`;
   bindBack();
   $$('.shot').forEach(b => b.onclick = () => go('#/extraction/' + b.dataset.id));
+  $$('#packRating button').forEach(b => b.onclick = async () => {
+    const v = +b.dataset.v; c.packRating = c.packRating === v ? null : v;
+    $$('#packRating button').forEach(x => x.classList.toggle('on', +x.dataset.v === c.packRating));
+    haptic(); await saveCoffee(c);
+  });
+  $$('#rebuy .chip').forEach(b => b.onclick = async () => {
+    c.rebuy = c.rebuy === b.dataset.v ? '' : b.dataset.v;
+    $$('#rebuy .chip').forEach(x => x.classList.toggle('on', x.dataset.v === c.rebuy));
+    haptic(); await saveCoffee(c);
+  });
   $('#finish').onclick = async () => {
     c.finished = !c.finished;
     await saveCoffee(c);
@@ -285,7 +306,15 @@ async function viewCoffeeForm(id) {
       <div class="field"><label>Date de torréfaction</label><input type="date" id="roastDate" value="${esc(c.roastDate)}"></div>
       <div class="field"><label>Date d'ouverture</label><input type="date" id="openDate" value="${esc(c.openDate)}"></div>
     </div>
-    <div class="field"><label>Notes (prix, poids, notes du torréfacteur…)</label><textarea id="notes">${esc(c.notes)}</textarea></div>
+    <div class="row">
+      <div class="field"><label>Boutique</label><input id="shop" value="${esc(c.shop ?? (data.coffees.at(-1)?.shop || 'Maxicoffee'))}"></div>
+      <div class="field"><label>Prix (€)</label><input id="price" value="${esc(c.price)}" inputmode="decimal"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Poids (g)</label><input id="weight" value="${esc(c.weight)}" inputmode="numeric" placeholder="250"></div>
+      <div class="field"><label>Lien produit</label><input id="url" value="${esc(c.url)}" type="url" placeholder="https://…"></div>
+    </div>
+    <div class="field"><label>Notes (notes du torréfacteur…)</label><textarea id="notes">${esc(c.notes)}</textarea></div>
     ${id ? '<div class="actions"><button class="btn danger" id="delete">Supprimer ce café</button></div>' : ''}
   </main>`;
   bindBack();
@@ -307,7 +336,7 @@ async function viewCoffeeForm(id) {
   };
 
   $('#save').onclick = async () => {
-    for (const k of ['name', 'roaster', 'origin', 'variety', 'altitude', 'roastLevel', 'roastDate', 'openDate', 'notes'])
+    for (const k of ['name', 'roaster', 'origin', 'variety', 'altitude', 'roastLevel', 'roastDate', 'openDate', 'notes', 'shop', 'price', 'weight', 'url'])
       c[k] = $('#' + k).value.trim();
     c.process = process.trim();
     c.thumb = thumb;
