@@ -1,6 +1,6 @@
 // Service worker : met l'app en cache pour qu'elle marche hors ligne.
 // Changer VERSION à chaque mise à jour pour forcer le rafraîchissement.
-const VERSION = 'cafe-v2';
+const VERSION = 'cafe-v3';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 

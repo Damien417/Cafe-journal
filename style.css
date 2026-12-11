@@ -187,3 +187,20 @@ details.more .field input, details.more .field textarea { background: var(--card
 button, .chip, .dots button, .stepper button { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .toast { white-space: nowrap; }
 .top .btn-icon[aria-label] { font-size: 24px; }
+.left-group { display: flex; }
+.left-group .btn-icon { min-width: 36px; }
+.chart { width: 100%; height: auto; display: block; }
+.chart .ax { fill: var(--muted); font-size: 10px; }
+.chart .pt { cursor: pointer; }
+.chart .pt.sel circle:nth-child(2) { fill: var(--text); }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.tile { background: var(--card); border-radius: var(--radius); padding: 10px 4px; text-align: center; }
+.tile b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.tile span { font-size: 11px; color: var(--muted); }
+.srow { display: grid; grid-template-columns: 1fr 70px 30px; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); width: 100%; text-align: left; }
+.card h2 + .srow { border-top: 0; }
+.sname { font-size: 15px; min-width: 0; }
+.sname small { display: block; color: var(--muted); font-size: 12px; }
+.sbar { height: 8px; background: var(--card2); border-radius: 4px; overflow: hidden; }
+.sbar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.sval { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }

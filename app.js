@@ -133,6 +133,7 @@ function route() {
   if (p0 === 'extraction' && p1 === 'nouvelle') return viewShotForm(null, p2);
   if (p0 === 'extraction') return viewShotForm(p1);
   if (p0 === 'reglages') return viewSettings();
+  if (p0 === 'stats') return viewStats();
   viewList();
 }
 window.addEventListener('hashchange', route);
@@ -157,7 +158,7 @@ function viewList() {
     .filter(c => !q || [c.name, c.roaster, c.origin, c.process, c.variety].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (lastActivity(b)).localeCompare(lastActivity(a)));
 
-  app.innerHTML = header('Mes cafés', `<button class="btn-icon left" onclick="go('#/reglages')" aria-label="Réglages">⚙︎</button>`,
+  app.innerHTML = header('Mes cafés', `<span class="left-group"><button class="btn-icon left" onclick="go('#/reglages')" aria-label="Réglages">⚙︎</button><button class="btn-icon left" onclick="go('#/stats')" aria-label="Statistiques">📊</button></span>`,
     `<button class="btn-icon right" onclick="go('#/cafe/nouveau')" aria-label="Ajouter un café">＋</button>`) + `
   <main>
     <div class="seg">
@@ -230,6 +231,7 @@ async function viewCoffee(id) {
     ${rows.length ? `<div class="card"><h2>Caractéristiques</h2><dl class="kv">
       ${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       ${c.notes ? `<p class="hint" style="margin:10px 0 0">${esc(c.notes)}</p>` : ''}</div>` : ''}
+    ${grindChart(list)}
     <div class="card"><h2>Extractions (${list.length})</h2>
       ${list.length ? list.map(s => `<button class="shot" data-id="${s.id}">
         <span class="main">${s.validated ? '🏆 ' : ''}${esc(recipeLine(s))}</span>
@@ -260,9 +262,95 @@ async function viewCoffee(id) {
     toast(c.finished ? 'Paquet archivé' : 'Remis en cours');
     viewCoffee(id);
   };
+  bindChart();
   const photo = await getOne('photos', id);
   if (photo && $('#hero')) $('#hero').innerHTML = `<img class="hero" src="${photo}" alt="">`;
 }
+/* ---------- Courbe mouture → note ---------- */
+function grindChart(list) {
+  const pts = list.filter(s => s.grind != null && s.rating != null);
+  if (pts.length < 2) return '';
+  const W = 320, H = 178, L = 30, R = 12, T = 12, B = 36;
+  let g0 = Math.min(...pts.map(s => s.grind)), g1 = Math.max(...pts.map(s => s.grind));
+  if (g1 - g0 < 0.2) { g0 -= 0.1; g1 += 0.1; }
+  const pad = (g1 - g0) * 0.08; g0 -= pad; g1 += pad;
+  const x = g => L + (g - g0) / (g1 - g0) * (W - L - R);
+  const y = r => T + (10 - r) / 10 * (H - T - B);
+  const grid = [0, 5, 10].map(r => `<line x1="${L}" x2="${W - R}" y1="${y(r)}" y2="${y(r)}" stroke="var(--line)" stroke-width="1"/>
+    <text x="${L - 6}" y="${y(r) + 4}" text-anchor="end" class="ax">${r}</text>`).join('');
+  const ticks = [g0 + pad, (g0 + g1) / 2, g1 - pad].map(g => `<text x="${x(g)}" y="${H - 20}" text-anchor="middle" class="ax">${fmt(g, 2)}</text>`).join('');
+  const best = bestShot(list[0].coffeeId);
+  const dots = pts.map(s => `<g class="pt" data-label="${esc(`${fmt(s.grind, 2)} → ${fmt(s.rating)}/10 · ${fmt(s.dose)}g→${fmt(s.yield)}g · ${fmt(s.time, 0)}s · ${frDate(s.date)}`)}">
+    <circle cx="${x(s.grind)}" cy="${y(s.rating)}" r="16" fill="transparent"/>
+    <circle cx="${x(s.grind)}" cy="${y(s.rating)}" r="${best && best.id === s.id ? 6 : 5}" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>
+    ${best && best.id === s.id ? `<circle cx="${x(s.grind)}" cy="${y(s.rating)}" r="9" fill="none" stroke="var(--text)" stroke-width="1.5"/>` : ''}</g>`).join('');
+  return `<div class="card"><h2>Mouture → note</h2>
+    <svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Note de chaque extraction selon le réglage du moulin">${grid}${ticks}
+      <text x="${(L + W - R) / 2}" y="${H - 3}" text-anchor="middle" class="ax">mouture (plus fin ← → plus gros)</text>${dots}</svg>
+    <p class="hint chart-tip" style="margin:4px 0 0">Touche un point pour le détail.${best ? ' Le point cerclé est ta meilleure.' : ''}</p></div>`;
+}
+function bindChart() {
+  $$('.chart .pt').forEach(g => g.onclick = () => {
+    $$('.chart .pt').forEach(o => o.classList.remove('sel'));
+    g.classList.add('sel');
+    $('.chart-tip').textContent = g.dataset.label;
+  });
+}
+
+/* ---------- Vue : statistiques ---------- */
+function coffeeScore(c) {
+  if (c.packRating) return c.packRating;
+  const b = bestShot(c.id);
+  return b && b.rating != null ? b.rating : null;
+}
+const pricePerKg = c => { const p = num(c.price), w = num(c.weight); return p && w ? p / w * 1000 : null; };
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+function groupStats(keyFn) {
+  const groups = {};
+  for (const c of data.coffees) for (const k of keyFn(c)) (groups[k] = groups[k] || []).push(c);
+  return Object.entries(groups).map(([name, cs]) => ({
+    name, n: cs.length,
+    score: avg(cs.map(coffeeScore).filter(v => v != null)),
+    kg: avg(cs.map(pricePerKg).filter(v => v != null)),
+    rebuy: cs.filter(c => c.rebuy === 'oui').length,
+  })).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.n - a.n);
+}
+function statTable(title, rows) {
+  if (!rows.length) return '';
+  return `<div class="card"><h2>${title}</h2>${rows.map(r => `
+    <div class="srow">
+      <div class="sname">${esc(r.name)} <small>${r.n} café${r.n > 1 ? 's' : ''}${r.rebuy ? ' · 🛒 ' + r.rebuy : ''}${r.kg ? ' · ' + fmt(r.kg, 0) + ' €/kg' : ''}</small></div>
+      <div class="sbar"><span style="width:${r.score != null ? r.score * 10 : 0}%"></span></div>
+      <div class="sval">${r.score != null ? fmt(r.score) : '–'}</div>
+    </div>`).join('')}</div>`;
+}
+function viewStats() {
+  const cs = data.coffees;
+  const scores = cs.map(coffeeScore).filter(v => v != null);
+  const kgs = cs.map(pricePerKg).filter(v => v != null);
+  const split = v => (v || '').split(/[,/]/).map(x => x.trim()).filter(Boolean);
+  const top = [...cs].filter(c => coffeeScore(c) != null).sort((a, b) => coffeeScore(b) - coffeeScore(a)).slice(0, 5);
+  app.innerHTML = header('Statistiques', back('‹ Cafés')) + `
+  <main>
+    <div class="tiles">
+      <div class="tile"><b>${cs.length}</b><span>cafés</span></div>
+      <div class="tile"><b>${data.shots.length}</b><span>extractions</span></div>
+      <div class="tile"><b>${scores.length ? fmt(avg(scores)) : '–'}</b><span>note moy.</span></div>
+      <div class="tile"><b>${kgs.length ? fmt(avg(kgs), 0) + '€' : '–'}</b><span>prix/kg moy.</span></div>
+    </div>
+    ${!scores.length ? '<p class="hint">Note tes paquets (Bilan du paquet, sur chaque fiche) pour voir les classements.</p>' : ''}
+    ${top.length ? `<div class="card"><h2>Tes meilleurs cafés</h2>${top.map((c, i) => `
+      <button class="srow link" data-id="${c.id}"><div class="sname">${i + 1}. ${esc(c.name)} <small>${esc(c.roaster || '')}</small></div>
+      <div class="sbar"><span style="width:${coffeeScore(c) * 10}%"></span></div><div class="sval">${fmt(coffeeScore(c))}</div></button>`).join('')}</div>` : ''}
+    ${statTable('Par torréfacteur', groupStats(c => c.roaster ? [c.roaster] : []))}
+    ${statTable("Par pays d'origine", groupStats(c => split(c.origin).slice(0, 1)))}
+    ${statTable('Par process', groupStats(c => c.process ? [c.process.replace(/\s*\(.*\)/, '')] : []))}
+    <p class="hint">Note d'un café = la note du bilan du paquet, sinon celle de sa meilleure extraction. Le prix au kilo vient du prix et du poids saisis dans la fiche.</p>
+  </main>`;
+  bindBack();
+  $$('.srow.link').forEach(b => b.onclick = () => go('#/cafe/' + b.dataset.id));
+}
+
 function recipeBlock(s) {
   const r = ratio(s.dose, s.yield);
   return `<div class="recipe">
